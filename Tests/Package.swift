@@ -24,6 +24,7 @@ let package = Package(
             name: "CertificatesTests",
             dependencies: [
                 .product(name: "Certificates", package: "Certificates"),
+                .product(name: "CertificateWatch", package: "Certificates"),
                 .product(name: "TestFlows", package: "TestFlows"),
                 .product(name: "Processes", package: "Processes"),
                 .product(name: "IO", package: "IO"),

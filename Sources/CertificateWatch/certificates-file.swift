@@ -1,0 +1,211 @@
+import Certificates
+import Foundation
+import Frame
+import IO
+import Primitives
+import Readers
+import Roots
+
+/// What a server expects to hear before it starts TLS, as `openssl s_client -starttls` names it.
+public enum StartTLS: String, Codable, Sendable, Hashable, CaseIterable {
+    case postgres
+    case smtp
+    case imap
+}
+
+/// One certificate to look after, as certificates.frame declares it.
+public struct DeclaredCertificate: CodableInvariant, Sendable, Hashable {
+    public struct Raw: Sendable, Hashable, Codable {
+        /// What we call it.
+        public var name: String
+        /// The machine the file is on, as ssh knows it; this machine without one.
+        public var host: String?
+        /// The certificate file there. Left out when it can't be read without root.
+        public var file: String?
+        /// Where it is served, `name:port` or `address:port`.
+        public var address: String?
+        /// For a server that doesn't start with TLS: `.postgres`, `.smtp` or `.imap`.
+        public var starttls: StartTLS?
+        /// Names it has to be valid for; the first is the one asked for at `address`.
+        public var names: [CertificateName]
+
+        public init(
+            name: String,
+            host: String? = nil,
+            file: String? = nil,
+            address: String? = nil,
+            starttls: StartTLS? = nil,
+            names: [CertificateName]
+        ) {
+            self.name = name
+            self.host = host
+            self.file = file
+            self.address = address
+            self.starttls = starttls
+            self.names = names
+        }
+    }
+
+    public typealias Error = DeclaredCertificateError
+
+    public let raw: Raw
+
+    public init(
+        _ raw: Raw
+    ) throws(DeclaredCertificateError) {
+        guard !raw.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+            throw .unnamed
+        }
+        guard !raw.names.isEmpty else {
+            throw .withoutNames(raw.name)
+        }
+        guard raw.file != nil || raw.address != nil else {
+            throw .nowhere(raw.name)
+        }
+        if let file = raw.file, !file.hasPrefix("/") {
+            throw .relativeFile(raw.name, file)
+        }
+        if let address = raw.address {
+            let parts = address.split(separator: ":", omittingEmptySubsequences: false)
+            guard parts.count == 2, !parts[0].isEmpty, !parts[0].hasPrefix("-"), let port = UInt16(parts[1]), port > 0 else {
+                throw .invalidAddress(raw.name, address)
+            }
+        }
+        self.raw = raw
+    }
+
+    public var name: String { raw.name }
+    public var host: String? { raw.host }
+    public var file: String? { raw.file }
+    public var address: String? { raw.address }
+    public var starttls: StartTLS? { raw.starttls }
+    public var names: [CertificateName] { raw.names }
+
+    /// The name to ask for when connecting: a server picks its certificate by it.
+    public var serverName: String {
+        names.first { !$0.isWildcard }?.raw ?? "any" + names[0].raw.dropFirst()
+    }
+}
+
+public enum DeclaredCertificateError: Error, LocalizedError, CustomStringConvertible, Sendable, Equatable {
+    case unnamed
+    case withoutNames(String)
+    case nowhere(String)
+    case relativeFile(String, String)
+    case invalidAddress(String, String)
+
+    public var description: String {
+        switch self {
+        case .unnamed: "A certificate needs a .name"
+        case .withoutNames(let name): "\(name): .names must hold at least one name"
+        case .nowhere(let name): "\(name): needs a .file, an .address or both"
+        case .relativeFile(let name, let file): "\(name): .file must be a full path, got \(file)"
+        case .invalidAddress(let name, let address): "\(name): .address is host:port, got \(address)"
+        }
+    }
+
+    public var errorDescription: String? { description }
+}
+
+/// `.config/certificates/certificates.frame`:
+///
+///     import Certificates;
+///
+///     let certificates: Certificates = .{
+///         .due = 45,
+///         .certificates = [
+///             .{
+///                 .name = "web",
+///                 .host = "server",
+///                 .file = "/etc/ssl/web.crt",
+///                 .address = "web.example.internal:443",
+///                 .names = ["web.example.internal"],
+///             },
+///         ],
+///     };
+public struct CertificatesFile: CodableInvariant, Sendable, Hashable {
+    public struct Raw: Sendable, Hashable, Codable {
+        /// A certificate needs attention this many days before it ends.
+        public var due: Int
+        public var certificates: [DeclaredCertificate]
+
+        public init(due: Int, certificates: [DeclaredCertificate]) {
+            self.due = due
+            self.certificates = certificates
+        }
+    }
+
+    public typealias Error = CertificatesFileError
+
+    public static let location = RootLocation.config("certificates")
+    public static let fileName = "certificates.frame"
+    public static let environment = Frame.Environment([
+        Frame.Module("Certificates", types: [.decodable(CertificatesFile.self, named: "Certificates")]),
+    ])
+
+    public let raw: Raw
+
+    public init(
+        _ raw: Raw
+    ) throws(CertificatesFileError) {
+        guard raw.due >= 0 else {
+            throw .negativeDue(raw.due)
+        }
+        var seen: Set<String> = []
+        for certificate in raw.certificates where !seen.insert(certificate.name).inserted {
+            throw .duplicate(certificate.name)
+        }
+        self.raw = raw
+    }
+
+    public var due: Int { raw.due }
+    public var certificates: [DeclaredCertificate] { raw.certificates }
+
+    /// The file in the first root that has one, home first.
+    public static func load(
+        roots: RootSet = Roots.load()
+    ) throws -> CertificatesFile {
+        for (_, directory) in roots.existing(location) {
+            let file = directory.appendingPathComponent(fileName)
+            if FileSystem.default.exists(file) {
+                return try parse(TextFileReader(file).read().text, file: file)
+            }
+        }
+        throw CertificatesFileError.missing(roots.privateRoot.url(location).appendingPathComponent(fileName).path)
+    }
+
+    public static func parse(
+        _ source: String,
+        file: URL
+    ) throws -> CertificatesFile {
+        let document = try Frame.parse(source, filePath: file.path)
+        let problems = Frame.problems(in: document, environment: environment)
+        guard problems.isEmpty else {
+            throw CertificatesFileError.invalid(problems.map { "\(file.path):\($0.located(in: source).description)" })
+        }
+        guard document.binding(named: "certificates")?.type?.components.last == "Certificates" else {
+            throw CertificatesFileError.missingBinding(file.path)
+        }
+        return try document.decode(CertificatesFile.self, binding: "certificates")
+    }
+}
+
+public enum CertificatesFileError: Error, LocalizedError, CustomStringConvertible, Sendable, Equatable {
+    case missing(String)
+    case missingBinding(String)
+    case invalid([String])
+    case negativeDue(Int)
+    case duplicate(String)
+
+    public var description: String {
+        switch self {
+        case .missing(let path): "There is no \(path) yet; it declares the certificates to look after"
+        case .missingBinding(let path): "\(path) must declare `let certificates: Certificates`"
+        case .invalid(let problems): problems.joined(separator: "\n")
+        case .negativeDue(let days): ".due is a number of days before the end, got \(days)"
+        case .duplicate(let name): "More than one certificate is called '\(name)'"
+        }
+    }
+
+    public var errorDescription: String? { description }
+}

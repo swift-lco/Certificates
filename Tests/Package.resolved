@@ -1,5 +1,5 @@
 {
-  "originHash" : "46c8eb780185652a56bef7eae4de22b5d1131ce69a84eec5778669afbcf2c5c0",
+  "originHash" : "104049c31ffa49235d3be24c9110e260e900f13422fbd76365a6bf3bd2c7979f",
   "pins" : [
     {
       "identity" : "ansi",
@@ -80,6 +80,15 @@
       "state" : {
         "branch" : "master",
         "revision" : "315d095312091e4c089e60b24fa02df73d337531"
+      }
+    },
+    {
+      "identity" : "frame",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/lco-langs/Frame.git",
+      "state" : {
+        "branch" : "master",
+        "revision" : "792b2f93e58384b573d179531b4656b736247fdb"
       }
     },
     {
@@ -178,7 +187,7 @@
       "location" : "https://github.com/swift-lco/Processes.git",
       "state" : {
         "branch" : "master",
-        "revision" : "a64bf55f826c56482c7db04d4a2590bffd8b2c78"
+        "revision" : "76f5bccd1b4a8fee309f5679377dbc5decba6f84"
       }
     },
     {
