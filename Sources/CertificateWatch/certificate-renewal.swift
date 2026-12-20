@@ -5,6 +5,7 @@ public struct CertificateRenewal: Sendable, Hashable, Codable {
     /// What has to read the new certificate.
     public enum Service: String, Sendable, Hashable, Codable, CaseIterable {
         case nginx
+        case postgresql
         /// Nothing is checked or reloaded.
         case none
     }

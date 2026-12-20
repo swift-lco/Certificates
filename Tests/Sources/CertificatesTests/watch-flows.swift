@@ -40,6 +40,13 @@ extension CertificatesFlowSuite {
                 try Expect.equal(file.certificates[0].serverName, "web.internal.example", "asks for its first name")
                 try Expect.equal(file.certificates[1].serverName, "any.sites.internal.example", "asks for a name under the wildcard")
 
+                for service in CertificateRenewal.Service.allCases {
+                    let text = source.replacingOccurrences(
+                        of: ".host = \"server\"", with: ".host = \"server\", .renewal = .{ .folder = \"web\", .service = .\(service.rawValue) }"
+                    )
+                    try Expect.equal(try CertificatesFile.parse(text, file: path).certificates[0].renewal?.service, service, "\(service)")
+                }
+
                 for (from, to, says) in [
                     ("10.0.0.1:443", "10.0.0.1", "host:port"),
                     ("/etc/ssl/web.crt", "web.crt", "full path"),
