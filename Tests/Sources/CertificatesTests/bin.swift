@@ -18,6 +18,7 @@ enum CertificatesFlowSuite: TestFlowRegistry {
         policyFlow,
         summaryFlow,
         fileFlow,
+        watchedFlow,
         expiryFlow,
         servedFlow,
         judgesFlow,

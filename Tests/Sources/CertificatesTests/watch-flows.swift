@@ -55,6 +55,8 @@ extension CertificatesFlowSuite {
                     (".address = \"sites.internal.example:443\", ", "", "needs a .file"),
                     (".due = 45", ".due = -1", "number of days"),
                     (".due = 45", ".due = 45, .lifetime = 45", "must be longer"),
+                    (".due = 45", ".due = 45, .lifetime = 826", "Apple"),
+                    (".host = \"server\"", ".host = \"server\", .renewal = .{ .folder = \"web\", .service = .nginx, .days = 40 }", "must be longer"),
                     (".host = \"server\"", ".host = \"server\", .renewal = .{ .folder = \"../x\", .service = .nginx }", "only a-z"),
                     (".host = \"server\"", ".host = \"server\", .renewal = .{ .folder = \"web\", .service = .apache }", "apache"),
                     (".host = ", ".hots = ", "hots"),
@@ -65,6 +67,30 @@ extension CertificatesFlowSuite {
                     } catch let error as CertificatesFileError {
                         let text = error.localizedDescription
                         try Expect.true(text.contains(says) && text.hasPrefix("/sample/certificates.frame:"), "\(to): \(text)")
+                    }
+                }
+            }
+        }
+    }
+
+    static var watchedFlow: TestFlow {
+        TestFlow("watched", tags: ["configuration", "watch"]) {
+            Step("a watcher reads names and addresses, whatever a newer list says about renewing") {
+                let path = URL(fileURLWithPath: "/sample/certificates.frame")
+                let newer = source
+                    .replacingOccurrences(of: ".due = 45", with: ".due = 45, .something_new = .{ .a = 1 }")
+                    .replacingOccurrences(of: ".host = \"server\"", with: ".host = \"server\", .renewal = .{ .folder = \"web\", .service = .apache, .by = .magic }")
+                try Expect.throwsError("certs itself is strict") { _ = try CertificatesFile.parse(newer, file: path) }
+                let watched = try CertificatesFile.watched(in: newer, file: path)
+                try Expect.equal(watched.map(\.name), ["web", "sites"], "both")
+                try Expect.equal(watched.map(\.address), ["10.0.0.1:443", "sites.internal.example:443"], "where they are served")
+                try Expect.equal(watched[1].names.map(\.raw), ["*.sites.internal.example"], "their names")
+
+                let unserved = source.replacingOccurrences(of: ".address = \"10.0.0.1:443\", ", with: "")
+                try Expect.equal(try CertificatesFile.watched(in: unserved, file: path).map(\.name), ["sites"], "only what is served somewhere")
+                for (from, to) in [("10.0.0.1:443", "10.0.0.1"), (".names = [\"web", ".nmes = [\"web"), ("let certificates", "let others")] {
+                    try Expect.throwsError("\(to) is still a mistake") {
+                        _ = try CertificatesFile.watched(in: source.replacingOccurrences(of: from, with: to), file: path)
                     }
                 }
             }

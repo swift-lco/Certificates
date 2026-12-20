@@ -172,8 +172,10 @@ public struct CertificatesFile: CodableInvariant, Sendable, Hashable {
         guard raw.due >= 0 else {
             throw .negativeDue(raw.due)
         }
-        if let lifetime = raw.lifetime, lifetime <= raw.due {
-            throw .shortLifetime(lifetime, due: raw.due)
+        for days in [raw.lifetime] + raw.certificates.map({ $0.renewal?.days }) {
+            guard let days else { continue }
+            guard days > raw.due else { throw .shortLifetime(days, due: raw.due) }
+            guard days <= CertificateRenewal.longest else { throw .longLifetime(days) }
         }
         var seen: Set<String> = []
         for certificate in raw.certificates where !seen.insert(certificate.name).inserted {
@@ -217,12 +219,58 @@ public struct CertificatesFile: CodableInvariant, Sendable, Hashable {
     }
 }
 
+// MARK: - only watching
+
+public extension CertificatesFile {
+    /// The certificates with an `.address`, for a program that only looks at what is served.
+    ///
+    /// It reads just the names and addresses. How a certificate is renewed is nothing to it, so a
+    /// list that says something new about that is still watched by an older program.
+    static func watched(
+        roots: RootSet = Roots.load()
+    ) throws -> [DeclaredCertificate] {
+        for (_, directory) in roots.existing(location) {
+            let file = directory.appendingPathComponent(fileName)
+            if FileSystem.default.exists(file) {
+                return try watched(in: TextFileReader(file).read().text, file: file)
+            }
+        }
+        throw CertificatesFileError.missing(roots.privateRoot.url(location).appendingPathComponent(fileName).path)
+    }
+
+    static func watched(
+        in source: String,
+        file: URL
+    ) throws -> [DeclaredCertificate] {
+        let document = try Frame.parse(source, filePath: file.path)
+        guard document.binding(named: "certificates")?.type?.components.last == "Certificates" else {
+            throw CertificatesFileError.missingBinding(file.path)
+        }
+        let seen = try document.decode(Watched.self, binding: "certificates", using: .init(unknownFields: .ignore))
+        return try seen.certificates.filter { $0.address != nil }.map {
+            try DeclaredCertificate(.init(name: $0.name, address: $0.address, starttls: $0.starttls, names: $0.names))
+        }
+    }
+
+    private struct Watched: Decodable {
+        struct Entry: Decodable {
+            let name: String
+            let address: String?
+            let starttls: StartTLS?
+            let names: [CertificateName]
+        }
+
+        let certificates: [Entry]
+    }
+}
+
 public enum CertificatesFileError: Error, LocalizedError, CustomStringConvertible, Sendable, Equatable {
     case missing(String)
     case missingBinding(String)
     case invalid([String])
     case negativeDue(Int)
     case shortLifetime(Int, due: Int)
+    case longLifetime(Int)
     case duplicate(String)
 
     public var description: String {
@@ -231,7 +279,8 @@ public enum CertificatesFileError: Error, LocalizedError, CustomStringConvertibl
         case .missingBinding(let path): "\(path) must declare `let certificates: Certificates`"
         case .invalid(let problems): problems.joined(separator: "\n")
         case .negativeDue(let days): ".due is a number of days before the end, got \(days)"
-        case .shortLifetime(let days, let due): ".lifetime (\(days) days) must be longer than .due (\(due)), or every certificate is due at once"
+        case .shortLifetime(let days, let due): "A lifetime of \(days) days must be longer than .due (\(due)), or every certificate is due at once"
+        case .longLifetime(let days): "A certificate of \(days) days is refused by Apple's devices; the longest is \(CertificateRenewal.longest)"
         case .duplicate(let name): "More than one certificate is called '\(name)'"
         }
     }

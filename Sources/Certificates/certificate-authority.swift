@@ -175,8 +175,8 @@ public struct CertificateAuthority: Sendable {
     private func requireWithin(
         _ validity: Range<Date>
     ) throws {
-        // in whole seconds: a certificate drops the rest, so two equal ends could seem to differ
-        func seconds(_ date: Date) -> Double { date.timeIntervalSince1970.rounded(.down) }
+        // in whole seconds, rounded as they are in a certificate, or two equal ends seem to differ
+        func seconds(_ date: Date) -> Double { date.timeIntervalSince1970.rounded() }
         guard !validity.isEmpty,
               seconds(validity.lowerBound) >= seconds(certificate.notValidBefore),
               seconds(validity.upperBound) <= seconds(certificate.notValidAfter)

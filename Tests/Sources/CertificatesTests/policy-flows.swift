@@ -92,9 +92,18 @@ extension CertificatesFlowSuite {
                 try Expect.throwsError("another key") { _ = try CertificateAuthority(certificate: sample.issuing.certificate, key: key) }
                 let leaf = try sample.issuing.issue(for: request, names: [web], validity: validity(days: 90)).certificate
                 try Expect.throwsError("a server's certificate is no authority") { _ = try CertificateAuthority(certificate: leaf, key: key) }
-                let half = Date().addingTimeInterval(0.9)..<Date().addingTimeInterval(86_400.9)
-                let short = try CertificateAuthority.root(name: "Short", key: key, validity: half)
-                _ = try short.issuing(name: "Same", key: sample.issuingKey, domains: [CertificateDomain(internalDomain)], validity: half)
+                for tenth in 0..<10 {
+                    let start = Date(timeIntervalSince1970: 1_800_000_000 + Double(tenth) / 10)
+                    let part = start..<start.addingTimeInterval(86_400)
+                    let short = try CertificateAuthority.root(name: "Short", key: key, validity: part)
+                    _ = try short.issuing(name: "Same", key: sample.issuingKey, domains: [CertificateDomain(internalDomain)], validity: part)
+                    try Expect.throwsError("a second longer, from .\(tenth)") {
+                        _ = try short.issuing(
+                            name: "Longer", key: sample.issuingKey, domains: [CertificateDomain(internalDomain)],
+                            validity: start..<part.upperBound.addingTimeInterval(1)
+                        )
+                    }
+                }
 
                 let issued = try sample.issuing.issue(for: request, names: [web], validity: validity(days: 90))
                 try Expect.equal(issued.chain().components(separatedBy: "BEGIN CERTIFICATE").count, 3, "own certificate and the issuing one")
