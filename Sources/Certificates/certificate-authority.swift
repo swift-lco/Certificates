@@ -17,6 +17,46 @@ public struct CertificateAuthority: Sendable {
 
     private let key: Certificate.PrivateKey
 
+    private init(
+        certificate: Certificate,
+        intermediates: [Certificate],
+        domains: [CertificateDomain]?,
+        key: Certificate.PrivateKey
+    ) {
+        self.certificate = certificate
+        self.intermediates = intermediates
+        self.domains = domains
+        self.key = key
+    }
+
+    /// An authority made earlier, from its saved certificate and key.
+    ///
+    /// What it may issue for is read from the certificate, never given here.
+    public init(
+        certificate: Certificate,
+        key: Certificate.PrivateKey
+    ) throws {
+        guard certificate.publicKey == key.publicKey else {
+            throw CertificateAuthorityError.otherKey
+        }
+        guard case .isCertificateAuthority = try certificate.extensions.basicConstraints else {
+            throw CertificateAuthorityError.notAuthority
+        }
+        if certificate.issuer == certificate.subject,
+           certificate.publicKey.isValidSignature(certificate.signature, for: certificate) {
+            self.init(certificate: certificate, intermediates: [], domains: nil, key: key)
+            return
+        }
+        let domains = try (certificate.extensions.nameConstraints?.permittedSubtrees ?? []).compactMap { name in
+            if case .dnsName(let domain) = name { return try CertificateDomain(domain) }
+            return nil
+        }
+        guard !domains.isEmpty else {
+            throw CertificateAuthorityError.noDomains
+        }
+        self.init(certificate: certificate, intermediates: [certificate], domains: domains, key: key)
+    }
+
     /// A self-signed root.
     public static func root(
         name: String,
@@ -135,9 +175,11 @@ public struct CertificateAuthority: Sendable {
     private func requireWithin(
         _ validity: Range<Date>
     ) throws {
+        // in whole seconds: a certificate drops the rest, so two equal ends could seem to differ
+        func seconds(_ date: Date) -> Double { date.timeIntervalSince1970.rounded(.down) }
         guard !validity.isEmpty,
-              validity.lowerBound >= certificate.notValidBefore,
-              validity.upperBound <= certificate.notValidAfter
+              seconds(validity.lowerBound) >= seconds(certificate.notValidBefore),
+              seconds(validity.upperBound) <= seconds(certificate.notValidAfter)
         else {
             throw CertificateAuthorityError.outlivesAuthority(until: certificate.notValidAfter)
         }
@@ -160,6 +202,8 @@ public struct IssuedCertificate: Sendable {
 
 public enum CertificateAuthorityError: Error, LocalizedError, Sendable, Equatable {
     case notRoot
+    case notAuthority
+    case otherKey
     case rootDoesNotIssue
     case noDomains
     case noNames
@@ -170,6 +214,10 @@ public enum CertificateAuthorityError: Error, LocalizedError, Sendable, Equatabl
         switch self {
         case .notRoot:
             return "Only a root can sign an issuing authority"
+        case .notAuthority:
+            return "That certificate isn't an authority's"
+        case .otherKey:
+            return "The key doesn't belong to that certificate"
         case .rootDoesNotIssue:
             return "A root only signs issuing authorities; issue certificates with one of those"
         case .noDomains:

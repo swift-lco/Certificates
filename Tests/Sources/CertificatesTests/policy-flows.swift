@@ -79,6 +79,23 @@ extension CertificatesFlowSuite {
                 try Expect.throwsError("an issuing authority makes no authorities") {
                     _ = try sample.issuing.issuing(name: "Next", key: key, domains: [CertificateDomain(internalDomain)], validity: validity(days: 90))
                 }
+                // made again from what was saved, it has the same powers and no more
+                let restored = try CertificateAuthority(certificate: sample.issuing.certificate, key: sample.issuingKey)
+                try Expect.equal(restored.domains, sample.issuing.domains, "its domains come from its certificate")
+                try Expect.equal(
+                    try restored.issue(for: request, names: [web], validity: validity(days: 90)).intermediates, [sample.issuing.certificate],
+                    "it sends itself along"
+                )
+                try Expect.throwsError("restored, still not outside its domain") {
+                    _ = try restored.issue(for: request, names: [name("bank.example")], validity: validity(days: 90))
+                }
+                try Expect.throwsError("another key") { _ = try CertificateAuthority(certificate: sample.issuing.certificate, key: key) }
+                let leaf = try sample.issuing.issue(for: request, names: [web], validity: validity(days: 90)).certificate
+                try Expect.throwsError("a server's certificate is no authority") { _ = try CertificateAuthority(certificate: leaf, key: key) }
+                let half = Date().addingTimeInterval(0.9)..<Date().addingTimeInterval(86_400.9)
+                let short = try CertificateAuthority.root(name: "Short", key: key, validity: half)
+                _ = try short.issuing(name: "Same", key: sample.issuingKey, domains: [CertificateDomain(internalDomain)], validity: half)
+
                 let issued = try sample.issuing.issue(for: request, names: [web], validity: validity(days: 90))
                 try Expect.equal(issued.chain().components(separatedBy: "BEGIN CERTIFICATE").count, 3, "own certificate and the issuing one")
             }
