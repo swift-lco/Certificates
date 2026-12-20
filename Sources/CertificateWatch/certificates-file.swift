@@ -28,6 +28,8 @@ public struct DeclaredCertificate: CodableInvariant, Sendable, Hashable {
         public var starttls: StartTLS?
         /// Names it has to be valid for; the first is the one asked for at `address`.
         public var names: [CertificateName]
+        /// Without one it is only looked at, never renewed.
+        public var renewal: CertificateRenewal?
 
         public init(
             name: String,
@@ -35,7 +37,8 @@ public struct DeclaredCertificate: CodableInvariant, Sendable, Hashable {
             file: String? = nil,
             address: String? = nil,
             starttls: StartTLS? = nil,
-            names: [CertificateName]
+            names: [CertificateName],
+            renewal: CertificateRenewal? = nil
         ) {
             self.name = name
             self.host = host
@@ -43,6 +46,7 @@ public struct DeclaredCertificate: CodableInvariant, Sendable, Hashable {
             self.address = address
             self.starttls = starttls
             self.names = names
+            self.renewal = renewal
         }
     }
 
@@ -71,6 +75,15 @@ public struct DeclaredCertificate: CodableInvariant, Sendable, Hashable {
                 throw .invalidAddress(raw.name, address)
             }
         }
+        if let renewal = raw.renewal {
+            guard renewal.isValid else {
+                throw .invalidFolder(raw.name, renewal.folder)
+            }
+            // a renewal is only done once the server is seen to serve it
+            guard raw.address != nil else {
+                throw .renewalWithoutAddress(raw.name)
+            }
+        }
         self.raw = raw
     }
 
@@ -80,6 +93,7 @@ public struct DeclaredCertificate: CodableInvariant, Sendable, Hashable {
     public var address: String? { raw.address }
     public var starttls: StartTLS? { raw.starttls }
     public var names: [CertificateName] { raw.names }
+    public var renewal: CertificateRenewal? { raw.renewal }
 
     /// The name to ask for when connecting: a server picks its certificate by it.
     public var serverName: String {
@@ -93,6 +107,8 @@ public enum DeclaredCertificateError: Error, LocalizedError, CustomStringConvert
     case nowhere(String)
     case relativeFile(String, String)
     case invalidAddress(String, String)
+    case invalidFolder(String, String)
+    case renewalWithoutAddress(String)
 
     public var description: String {
         switch self {
@@ -101,6 +117,8 @@ public enum DeclaredCertificateError: Error, LocalizedError, CustomStringConvert
         case .nowhere(let name): "\(name): needs a .file, an .address or both"
         case .relativeFile(let name, let file): "\(name): .file must be a full path, got \(file)"
         case .invalidAddress(let name, let address): "\(name): .address is host:port, got \(address)"
+        case .invalidFolder(let name, let folder): "\(name): .folder has only a-z, 0-9 and -, got \(folder)"
+        case .renewalWithoutAddress(let name): "\(name): needs an .address to be renewed, to see that the new one is served"
         }
     }
 
@@ -127,10 +145,13 @@ public struct CertificatesFile: CodableInvariant, Sendable, Hashable {
     public struct Raw: Sendable, Hashable, Codable {
         /// A certificate needs attention this many days before it ends.
         public var due: Int
+        /// How many days a renewed certificate lasts; without it 90, or twice `due` when that is more.
+        public var lifetime: Int?
         public var certificates: [DeclaredCertificate]
 
-        public init(due: Int, certificates: [DeclaredCertificate]) {
+        public init(due: Int, lifetime: Int? = nil, certificates: [DeclaredCertificate]) {
             self.due = due
+            self.lifetime = lifetime
             self.certificates = certificates
         }
     }
@@ -151,6 +172,9 @@ public struct CertificatesFile: CodableInvariant, Sendable, Hashable {
         guard raw.due >= 0 else {
             throw .negativeDue(raw.due)
         }
+        if let lifetime = raw.lifetime, lifetime <= raw.due {
+            throw .shortLifetime(lifetime, due: raw.due)
+        }
         var seen: Set<String> = []
         for certificate in raw.certificates where !seen.insert(certificate.name).inserted {
             throw .duplicate(certificate.name)
@@ -158,7 +182,10 @@ public struct CertificatesFile: CodableInvariant, Sendable, Hashable {
         self.raw = raw
     }
 
+    public static let standardLifetime = 90
+
     public var due: Int { raw.due }
+    public var lifetime: Int { raw.lifetime ?? max(Self.standardLifetime, raw.due * 2) }
     public var certificates: [DeclaredCertificate] { raw.certificates }
 
     /// The file in the first root that has one, home first.
@@ -195,6 +222,7 @@ public enum CertificatesFileError: Error, LocalizedError, CustomStringConvertibl
     case missingBinding(String)
     case invalid([String])
     case negativeDue(Int)
+    case shortLifetime(Int, due: Int)
     case duplicate(String)
 
     public var description: String {
@@ -203,6 +231,7 @@ public enum CertificatesFileError: Error, LocalizedError, CustomStringConvertibl
         case .missingBinding(let path): "\(path) must declare `let certificates: Certificates`"
         case .invalid(let problems): problems.joined(separator: "\n")
         case .negativeDue(let days): ".due is a number of days before the end, got \(days)"
+        case .shortLifetime(let days, let due): ".lifetime (\(days) days) must be longer than .due (\(due)), or every certificate is due at once"
         case .duplicate(let name): "More than one certificate is called '\(name)'"
         }
     }

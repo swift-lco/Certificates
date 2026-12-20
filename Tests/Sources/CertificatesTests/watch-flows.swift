@@ -47,6 +47,9 @@ extension CertificatesFlowSuite {
                     ("[\"web.internal.example\"]", "[]", "at least one name"),
                     (".address = \"sites.internal.example:443\", ", "", "needs a .file"),
                     (".due = 45", ".due = -1", "number of days"),
+                    (".due = 45", ".due = 45, .lifetime = 45", "must be longer"),
+                    (".host = \"server\"", ".host = \"server\", .renewal = .{ .folder = \"../x\", .service = .nginx }", "only a-z"),
+                    (".host = \"server\"", ".host = \"server\", .renewal = .{ .folder = \"web\", .service = .apache }", "apache"),
                     (".host = ", ".hots = ", "hots"),
                 ] {
                     do {
