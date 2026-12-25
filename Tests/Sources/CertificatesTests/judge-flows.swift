@@ -9,8 +9,8 @@ import X509
 
 /// Other software decides whether a certificate is good, so other software judges these.
 extension CertificatesFlowSuite {
-    static var judgesFlow: TestFlow {
-        TestFlow("openssl", tags: ["openssl", "interoperability"]) {
+    static var judgesFlow: Test {
+        Test("openssl", tags: ["openssl", "interoperability"]) {
             Step("every openssl here accepts what is issued and refuses what the issuing key could forge") {
                 let sample = try SampleAuthority()
                 print("    issuing key in the Secure Enclave: \(sample.usesSecureEnclave)")
@@ -73,8 +73,8 @@ extension CertificatesFlowSuite {
         }
     }
 
-    static var appleTrustFlow: TestFlow {
-        TestFlow("apple-trust", tags: ["apple", "interoperability"]) {
+    static var appleTrustFlow: Test {
+        Test("apple-trust", tags: ["apple", "interoperability"]) {
             Step("Apple's TLS check agrees, also while an old and a new root are both trusted") {
                 let sample = try SampleAuthority()
                 let other = try SampleAuthority()

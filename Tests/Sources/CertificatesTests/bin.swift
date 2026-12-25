@@ -3,16 +3,12 @@ import TestFlows
 @main
 enum CertificatesTestsMain {
     static func main() async {
-        await TestFlowCLI.run(
-            suite: CertificatesFlowSuite.self
-        )
+        await TestFlowCLI.run(CertificatesFlowSuite.suite)
     }
 }
 
-enum CertificatesFlowSuite: TestFlowRegistry {
-    static let title = "Certificates flow tests"
-
-    static let flows: [TestFlow] = [
+enum CertificatesFlowSuite {
+    static let suite = TestSuite("certificates", title: "Certificates flow tests", tests: [
         namesFlow,
         requestFlow,
         policyFlow,
@@ -23,5 +19,5 @@ enum CertificatesFlowSuite: TestFlowRegistry {
         servedFlow,
         judgesFlow,
         appleTrustFlow,
-    ]
+    ])
 }

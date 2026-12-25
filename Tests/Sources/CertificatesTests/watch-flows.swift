@@ -31,8 +31,8 @@ private func ending(in days: Double) throws -> Sighting {
 }
 
 extension CertificatesFlowSuite {
-    static var fileFlow: TestFlow {
-        TestFlow("file", tags: ["configuration"]) {
+    static var fileFlow: Test {
+        Test("file", tags: ["configuration"]) {
             Step("certificates.frame reads; mistakes say where and what") {
                 let path = URL(fileURLWithPath: "/sample/certificates.frame")
                 let file = try CertificatesFile.parse(source, file: path)
@@ -73,8 +73,8 @@ extension CertificatesFlowSuite {
         }
     }
 
-    static var watchedFlow: TestFlow {
-        TestFlow("watched", tags: ["configuration", "watch"]) {
+    static var watchedFlow: Test {
+        Test("watched", tags: ["configuration", "watch"]) {
             Step("a watcher reads names and addresses, whatever a newer list says about renewing") {
                 let path = URL(fileURLWithPath: "/sample/certificates.frame")
                 let newer = source
@@ -97,8 +97,8 @@ extension CertificatesFlowSuite {
         }
     }
 
-    static var expiryFlow: TestFlow {
-        TestFlow("expiry", tags: ["watch"]) {
+    static var expiryFlow: Test {
+        Test("expiry", tags: ["watch"]) {
             Step("each stage is said once, and a renewal after it") {
                 var watch = ExpiryWatch(patience: 2)
                 let certificate = try ending(in: 40)
@@ -150,8 +150,8 @@ extension CertificatesFlowSuite {
         }
     }
 
-    static var servedFlow: TestFlow {
-        TestFlow("served", tags: ["watch", "openssl"]) {
+    static var servedFlow: Test {
+        Test("served", tags: ["watch", "openssl"]) {
             Step("what a real server presents is read; a closed port is a reason") {
                 let sample = try SampleAuthority()
                 let space = Workspace("served")

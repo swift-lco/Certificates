@@ -5,8 +5,8 @@ import TestFlows
 import X509
 
 extension CertificatesFlowSuite {
-    static var namesFlow: TestFlow {
-        TestFlow("names", tags: ["names"]) {
+    static var namesFlow: Test {
+        Test("names", tags: ["names"]) {
             Step("names are lowercased; a wildcard is only the whole first label") {
                 try Expect.equal(try name("Web.Internal.Example").raw, "web.internal.example", "lowercase")
                 try Expect.true(try name("*.internal.example").isWildcard, "wildcard")
@@ -28,8 +28,8 @@ extension CertificatesFlowSuite {
         }
     }
 
-    static var requestFlow: TestFlow {
-        TestFlow("request", tags: ["request"]) {
+    static var requestFlow: Test {
+        Test("request", tags: ["request"]) {
             Step("a request signed by another key is refused") {
                 let key = Certificate.PrivateKey(P256.Signing.PrivateKey())
                 let other = Certificate.PrivateKey(P256.Signing.PrivateKey())
@@ -54,8 +54,8 @@ extension CertificatesFlowSuite {
         }
     }
 
-    static var policyFlow: TestFlow {
-        TestFlow("policy", tags: ["policy"]) {
+    static var policyFlow: Test {
+        Test("policy", tags: ["policy"]) {
             Step("an authority refuses what it may not issue") {
                 let sample = try SampleAuthority()
                 let key = Certificate.PrivateKey(P256.Signing.PrivateKey())

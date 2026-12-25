@@ -5,8 +5,8 @@ import TestFlows
 import X509
 
 extension CertificatesFlowSuite {
-    static var summaryFlow: TestFlow {
-        TestFlow("summary", tags: ["summary"]) {
+    static var summaryFlow: Test {
+        Test("summary", tags: ["summary"]) {
             Step("the first certificate of a chain is read, with text around it") {
                 let sample = try SampleAuthority()
                 let key = Certificate.PrivateKey(P256.Signing.PrivateKey())
